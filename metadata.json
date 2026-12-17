@@ -1,0 +1,8 @@
+{
+  "name": "Site Diary",
+  "description": "Offline-first construction site diary, daily journal, resource analytics, supplier directory, PDF/Excel reports, local ZIP backup, and self-hosted sync hub.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
