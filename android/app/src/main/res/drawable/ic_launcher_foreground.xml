@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Clipboard body and clip: centered inside the 66dp safe zone. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M42,26 C42,23 44,21 47,21 H61 C64,21 66,23 66,26 V27 H72 C76,27 79,30 79,34 V78 C79,82 76,85 72,85 H36 C32,85 29,82 29,78 V34 C29,30 32,27 36,27 H42 Z M47,26 V28 H61 V26 Z M36,33 C35,33 34,34 34,35 V77 C34,79 35,80 37,80 H71 C73,80 74,79 74,77 V35 C74,34 73,33 72,33 Z" android:fillType="evenOdd"/>
+    <!-- Hard hat -->
+    <path android:fillColor="#FFD5A58A" android:pathData="M41,52 C42,43 48,37 54,37 C60,37 66,43 67,52 L70,54 L70,57 C70,59 68,60 66,60 H42 C40,60 38,59 38,57 V54 Z M52,37 H56 V49 H52 Z"/>
+    <!-- Three checklist ticks -->
+    <path android:fillColor="#FF586B5B" android:pathData="M40,65 L42,63 L45,66 L49,61 L51,63 L45,70 Z M40,73 L42,71 L45,74 L49,69 L51,71 L45,78 Z"/>
+    <!-- Checklist lines -->
+    <path android:fillColor="#FFBDCFBA" android:pathData="M54,63 H67 C68,63 69,64 69,65 C69,66 68,67 67,67 H54 C53,67 52,66 52,65 C52,64 53,63 54,63 Z M54,71 H67 C68,71 69,72 69,73 C69,74 68,75 67,75 H54 C53,75 52,74 52,73 C52,72 53,71 54,71 Z"/>
+</vector>

@@ -1,0 +1,57 @@
+package com.sitediary.app.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+/** Fixed Site Diary palette. Intentionally independent of Android dynamic colour. */
+object SiteColors {
+    // Light: muted sage / warm stone / restrained clay accent.
+    val Primary = Color(0xFF586B5B)
+    val OnPrimary = Color(0xFFFFFFFF)
+    val PrimaryContainer = Color(0xFFDCE7DC)
+    val OnPrimaryContainer = Color(0xFF18291D)
+    val Secondary = Color(0xFF626B61)
+    val OnSecondary = Color(0xFFFFFFFF)
+    val SecondaryContainer = Color(0xFFE3E8DF)
+    val OnSecondaryContainer = Color(0xFF202820)
+    val Tertiary = Color(0xFF93664F)
+    val OnTertiary = Color(0xFFFFFFFF)
+    val TertiaryContainer = Color(0xFFF2E3D9)
+    val OnTertiaryContainer = Color(0xFF352016)
+    val Background = Color(0xFFF7F8F5)
+    val Surface = Color(0xFFF7F8F5)
+    val SurfaceLowest = Color(0xFFFFFFFF)
+    val SurfaceLow = Color(0xFFF3F5F0)
+    val SurfaceContainer = Color(0xFFEBEEE8)
+    val SurfaceHigh = Color(0xFFE3E8E0)
+    val SurfaceHighest = Color(0xFFDCE2D9)
+    val OnSurface = Color(0xFF191E19)
+    val OnSurfaceVariant = Color(0xFF454D45)
+    val Outline = Color(0xFF737D72)
+    val OutlineVariant = Color(0xFFC4CDC1)
+    val Error = Color(0xFFBA1A1A)
+    val Success = Color(0xFF386A4A)
+    val Expense = Color(0xFF945642)
+
+    // Dark palette: desaturated sage remains readable without glowing accents.
+    val DarkPrimary = Color(0xFFBDCFBA)
+    val DarkOnPrimary = Color(0xFF26382A)
+    val DarkPrimaryContainer = Color(0xFF405343)
+    val DarkOnPrimaryContainer = Color(0xFFDCE7DC)
+    val DarkSecondary = Color(0xFFC3CBBF)
+    val DarkOnSecondary = Color(0xFF2D352C)
+    val DarkSecondaryContainer = Color(0xFF414A40)
+    val DarkOnSecondaryContainer = Color(0xFFE0E7DC)
+    val DarkTertiary = Color(0xFFE0B69D)
+    val DarkOnTertiary = Color(0xFF402719)
+    val DarkTertiaryContainer = Color(0xFF654633)
+    val DarkOnTertiaryContainer = Color(0xFFF2E3D9)
+    val DarkBackground = Color(0xFF121612)
+    val DarkSurface = Color(0xFF191E19)
+    val DarkSurfaceLow = Color(0xFF202620)
+    val DarkSurfaceContainer = Color(0xFF252C25)
+    val DarkSurfaceHigh = Color(0xFF303830)
+    val DarkOnSurface = Color(0xFFE2E8DF)
+    val DarkOnSurfaceVariant = Color(0xFFC2CBBF)
+    val DarkOutline = Color(0xFF8D998B)
+    val DarkOutlineVariant = Color(0xFF454F45)
+}
