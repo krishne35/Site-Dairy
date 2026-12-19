@@ -1,12 +1,16 @@
 package com.sitediary.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,30 +21,34 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Store
+import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -53,9 +61,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sitediary.app.data.ResourceAggregate
 import com.sitediary.app.data.SiteDatabase
@@ -67,11 +82,18 @@ import com.sitediary.app.export.createAndShareExport
 import com.sitediary.app.export.writePdfReport
 import com.sitediary.app.export.writeReportXlsx
 import com.sitediary.app.ui.components.EmptyState
-import java.text.NumberFormat
+import com.sitediary.app.ui.components.IconBadge
+import com.sitediary.app.ui.components.SectionHeader
+import com.sitediary.app.ui.components.formatCurrency
+import com.sitediary.app.ui.components.formatQuantity
+import com.sitediary.app.ui.components.isoDateToUtcMillis
+import com.sitediary.app.ui.components.utcMillisToIsoDate
+import com.sitediary.app.ui.theme.subtleBorder
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,11 +116,12 @@ fun ReportsScreen(
     var selectedResource by remember { mutableStateOf<Pair<String, String>?>(null) }
     var selectedBreakdown by remember { mutableStateOf<Pair<String, String>?>(null) }
     var resourceQuery by remember(projectId) { mutableStateOf("") }
-    var resourceSort by remember(projectId) { mutableStateOf("Name") }
-    var resourceStartDate by remember(projectId) { mutableStateOf("") }
-    var resourceEndDate by remember(projectId) { mutableStateOf("") }
+    var resourceSort by remember(projectId) { mutableStateOf("Amount") }
     var appliedResourceStart by remember(projectId) { mutableStateOf("") }
     var appliedResourceEnd by remember(projectId) { mutableStateOf("") }
+    var activePreset by remember(projectId) { mutableStateOf("All time") }
+    var showResourceStartPicker by remember { mutableStateOf(false) }
+    var showResourceEndPicker by remember { mutableStateOf(false) }
 
     val matchingJournals = selectedResource?.let { db.journalsForResource(projectId, it.first, it.second) }.orEmpty()
     val breakdownJournals = selectedBreakdown?.let { (type, value) ->
@@ -109,6 +132,8 @@ fun ReportsScreen(
     val resourceAggregates = db.resourceAggregates(projectId, appliedResourceStart, appliedResourceEnd)
     val supplierRankings = db.supplierAggregates(projectId, appliedResourceStart, appliedResourceEnd)
     val supplierMaterials = db.supplierMaterialAggregates(projectId, appliedResourceStart, appliedResourceEnd)
+    val categoryAggregates = if (showResources) db.categoryAggregates(projectId, appliedResourceStart, appliedResourceEnd) else emptyList()
+
     val visibleResourceAggregates = remember(resourceAggregates, resourceQuery, resourceSort) {
         val filtered = resourceAggregates.filter { item ->
             resourceQuery.isBlank() || item.name.contains(resourceQuery.trim(), true) || item.unit.contains(resourceQuery.trim(), true)
@@ -121,11 +146,10 @@ fun ReportsScreen(
         }
     }
     val allTimeSpend = resourceAggregates.sumOf { it.amount }
-    val moneyFormat = remember {
-        NumberFormat.getCurrencyInstance(Locale.Builder().setLanguage("en").setRegion("IN").build()).apply {
-            maximumFractionDigits = 0
-        }
-    }
+    val totalRecords = resourceAggregates.sumOf { it.recordCount }
+    val maxCategorySpend = categoryAggregates.maxOfOrNull { it.amount }?.coerceAtLeast(1.0) ?: 1.0
+    val maxResourceSpend = visibleResourceAggregates.maxOfOrNull { it.amount }?.coerceAtLeast(1.0) ?: 1.0
+
     val calendar = Calendar.getInstance().apply {
         firstDayOfWeek = Calendar.MONDAY
         set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
@@ -139,122 +163,271 @@ fun ReportsScreen(
     val weeklySpend = db.purchaseTotalForDateRange(projectId, start, end)
     val weekLabel = "${SimpleDateFormat("dd MMM", Locale.getDefault()).format(weekStartDate)} – ${SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(calendar.time)}"
 
+    val primaryColor = MaterialTheme.colorScheme.primary
+
+    fun formatDisplayDate(iso: String): String = runCatching {
+        val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(iso)!!
+        SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(parsed)
+    }.getOrDefault(iso)
+
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            if (showResources) "Resources" else "Weekly report",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.SemiBold
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (showResources) "Resources" else "Weekly report",
+                style = MaterialTheme.typography.headlineMedium
+            )
+            Text(
+                if (showResources) "Track category spend, suppliers, and material usage."
+                else "Review weekly site activity and export formatted reports.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         if (showResources) {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        if (appliedResourceStart.isBlank()) "ALL-TIME PURCHASE VALUE" else "PURCHASE VALUE IN SELECTED PERIOD",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(moneyFormat.format(allTimeSpend), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "${resourceAggregates.size} resource and unit combinations · ${resourceAggregates.sumOf { it.recordCount }} records",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Text("Date range", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(resourceStartDate, { resourceStartDate = it }, modifier = Modifier.weight(1f), label = { Text("From") }, placeholder = { Text("YYYY-MM-DD") }, singleLine = true)
-                OutlinedTextField(resourceEndDate, { resourceEndDate = it }, modifier = Modifier.weight(1f), label = { Text("To") }, placeholder = { Text("YYYY-MM-DD") }, singleLine = true)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    if (resourceStartDate.isBlank() && resourceEndDate.isBlank()) {
-                        appliedResourceStart = ""
-                        appliedResourceEnd = ""
-                    } else if (resourceStartDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) &&
-                        resourceEndDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) &&
-                        resourceStartDate <= resourceEndDate
-                    ) {
-                        appliedResourceStart = resourceStartDate
-                        appliedResourceEnd = resourceEndDate
+            // Gradient summary hero card
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Brush.linearGradient(listOf(primaryColor, primaryColor.copy(alpha = 0.86f))))
+                    .drawBehind {
+                        val lineColor = Color.White.copy(alpha = 0.08f)
+                        val step = 34.dp.toPx()
+                        var x = -size.height
+                        while (x < size.width + size.height) {
+                            drawLine(lineColor, Offset(x, size.height), Offset(x + size.height, 0f), strokeWidth = 1.dp.toPx())
+                            x += step
+                        }
                     }
-                }) { Text("Apply range") }
-                TextButton(onClick = {
-                    resourceStartDate = ""; resourceEndDate = ""; appliedResourceStart = ""; appliedResourceEnd = ""
-                }) { Text("All time") }
-                TextButton(onClick = {
-                    val endCal = Calendar.getInstance()
-                    val startCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -29) }
-                    resourceStartDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(startCal.time)
-                    resourceEndDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(endCal.time)
-                    appliedResourceStart = resourceStartDate
-                    appliedResourceEnd = resourceEndDate
-                }) { Text("Last 30 days") }
-            }
-            if (appliedResourceStart.isNotBlank() && appliedResourceEnd.isNotBlank()) {
-                Text("Showing $appliedResourceStart to $appliedResourceEnd", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            val categoryAggregates = db.categoryAggregates(projectId, appliedResourceStart, appliedResourceEnd)
-            if (categoryAggregates.isNotEmpty()) {
-                Text("Category breakdown", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                categoryAggregates.forEach { categoryItem ->
-                    Card(
-                        onClick = { selectedBreakdown = "category" to categoryItem.category },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                    ) {
-                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(categoryItem.category, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "${categoryItem.recordCount} records · ${String.format(Locale.getDefault(), "%,.2f", categoryItem.quantity)} total quantity",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(moneyFormat.format(categoryItem.amount), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (appliedResourceStart.isBlank()) "ALL-TIME PURCHASE VALUE" else "PERIOD PURCHASE VALUE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Icon(
+                            Icons.Outlined.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Text(
+                        formatCurrency(allTimeSpend),
+                        style = MaterialTheme.typography.displaySmall,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(color = Color.White.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
+                            Text(
+                                "${resourceAggregates.size} items",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        Surface(color = Color.White.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
+                            Text(
+                                "$totalRecords records",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
                         }
                     }
                 }
             }
-            if (supplierRankings.isNotEmpty()) {
-                Text("Supplier summary", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                supplierRankings.forEach { supplier ->
-                    val suppliedItems = supplierMaterials.filter { it.supplier == supplier.supplier }
-                    Card(
-                        onClick = { selectedBreakdown = "supplier" to supplier.supplier },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+
+            // Quick date range filter card (replaces raw YYYY-MM-DD text fields!)
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                border = subtleBorder(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(supplier.supplier, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        "${supplier.resourceCount} materials · ${supplier.recordCount} supply records · Last ${supplier.lastUsed}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        listOf("All time", "Last 7 days", "Last 30 days", "Custom").forEach { preset ->
+                            FilterChip(
+                                selected = activePreset == preset,
+                                onClick = {
+                                    activePreset = preset
+                                    when (preset) {
+                                        "All time" -> { appliedResourceStart = ""; appliedResourceEnd = "" }
+                                        "Last 7 days" -> {
+                                            val endCal = Calendar.getInstance()
+                                            val startCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -6) }
+                                            appliedResourceStart = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(startCal.time)
+                                            appliedResourceEnd = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(endCal.time)
+                                        }
+                                        "Last 30 days" -> {
+                                            val endCal = Calendar.getInstance()
+                                            val startCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -29) }
+                                            appliedResourceStart = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(startCal.time)
+                                            appliedResourceEnd = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(endCal.time)
+                                        }
+                                        "Custom" -> {
+                                            if (appliedResourceStart.isBlank()) {
+                                                val endCal = Calendar.getInstance()
+                                                val startCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -29) }
+                                                appliedResourceStart = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(startCal.time)
+                                                appliedResourceEnd = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(endCal.time)
+                                            }
+                                        }
+                                    }
+                                },
+                                label = { Text(preset) }
+                            )
+                        }
+                    }
+                    if (activePreset == "Custom" || appliedResourceStart.isNotBlank()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { showResourceStartPicker = true },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (appliedResourceStart.isNotBlank()) formatDisplayDate(appliedResourceStart) else "Start date",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            suppliedItems.forEach { material ->
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(material.resourceName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            OutlinedButton(
+                                onClick = { showResourceEndPicker = true },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (appliedResourceEnd.isNotBlank()) formatDisplayDate(appliedResourceEnd) else "End date",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Category breakdown with visual bars
+            if (categoryAggregates.isNotEmpty()) {
+                SectionHeader("Category breakdown", subtitle = "${categoryAggregates.size} active categories")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    categoryAggregates.forEach { categoryItem ->
+                        val ratio = (categoryItem.amount / maxCategorySpend).toFloat().coerceIn(0f, 1f)
+                        Card(
+                            onClick = { selectedBreakdown = "category" to categoryItem.category },
+                            shape = RoundedCornerShape(16.dp),
+                            border = subtleBorder(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    IconBadge(
+                                        icon = Icons.Outlined.Category,
+                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+                                        contentColor = MaterialTheme.colorScheme.tertiary,
+                                        size = 36.dp,
+                                        iconSize = 18.dp
+                                    )
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(categoryItem.category, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
-                                            "${String.format(Locale.getDefault(), "%,.2f", material.quantity)} ${material.unit} · ${material.recordCount} record(s)",
+                                            "${categoryItem.recordCount} records · ${formatQuantity(categoryItem.quantity)} qty",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    if (material.amountRecordCount > 0 && material.amount != null) {
-                                        Text(moneyFormat.format(material.amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(formatCurrency(categoryItem.amount), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (allTimeSpend > 0.0) {
+                                    LinearProgressIndicator(
+                                        progress = { ratio },
+                                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        strokeCap = StrokeCap.Round
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Supplier summary
+            if (supplierRankings.isNotEmpty()) {
+                SectionHeader("Supplier summary", subtitle = "${supplierRankings.size} suppliers")
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    supplierRankings.forEach { supplier ->
+                        val suppliedItems = supplierMaterials.filter { it.supplier == supplier.supplier }
+                        Card(
+                            onClick = { selectedBreakdown = "supplier" to supplier.supplier },
+                            shape = RoundedCornerShape(16.dp),
+                            border = subtleBorder(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    IconBadge(
+                                        icon = Icons.Outlined.Store,
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        size = 38.dp,
+                                        iconSize = 19.dp
+                                    )
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(supplier.supplier, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "${supplier.resourceCount} materials · ${supplier.recordCount} records · Last ${supplier.lastUsed}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (suppliedItems.isNotEmpty()) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                    suppliedItems.forEach { material ->
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                Text(material.resourceName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(
+                                                    "${formatQuantity(material.quantity)} ${material.unit} · ${material.recordCount} record(s)",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (material.amountRecordCount > 0 && material.amount != null) {
+                                                Text(formatCurrency(material.amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -262,140 +435,337 @@ fun ReportsScreen(
                     }
                 }
             }
-            Text("Resource overview", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+
+            // Resource overview list
+            SectionHeader("Resource overview", subtitle = "Tap any item for monthly trend & history")
             OutlinedTextField(
                 value = resourceQuery,
                 onValueChange = { resourceQuery = it },
                 modifier = Modifier.fillMaxWidth().testTag("resource_filter_input"),
+                shape = RoundedCornerShape(16.dp),
                 singleLine = true,
-                placeholder = { Text("Search resource or unit") },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
+                placeholder = { Text("Filter by resource or unit") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 trailingIcon = {
                     if (resourceQuery.isNotEmpty()) {
-                        IconButton(onClick = { resourceQuery = "" }) { Icon(Icons.Default.Close, "Clear search") }
+                        IconButton(onClick = { resourceQuery = "" }) { Icon(Icons.Outlined.Close, contentDescription = "Clear search") }
                     }
                 }
             )
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Sort", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                listOf("Name", "Quantity", "Amount", "Recent").forEach { option ->
-                    FilterChip(selected = resourceSort == option, onClick = { resourceSort = option }, label = { Text(option) })
+                Text("Sort:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                listOf("Amount", "Quantity", "Recent", "Name").forEach { option ->
+                    FilterChip(
+                        selected = resourceSort == option,
+                        onClick = { resourceSort = option },
+                        label = { Text(option) }
+                    )
                 }
             }
             if (resourceAggregates.isEmpty()) {
-                EmptyState("No resources recorded yet", "Add materials to a journal and their project totals will appear here.")
+                EmptyState(
+                    title = "No resources recorded yet",
+                    detail = "Add materials to a daily journal and their project totals will appear here.",
+                    icon = Icons.Outlined.Inventory2
+                )
             } else {
                 if (visibleResourceAggregates.isEmpty()) {
-                    EmptyState("No matching resources", "Try another resource name or unit.")
+                    EmptyState(
+                        title = "No matching resources",
+                        detail = "Try another resource name or unit.",
+                        icon = Icons.Outlined.Search
+                    )
                 }
-                visibleResourceAggregates.forEach { item ->
-                    Card(
-                        onClick = { selectedResource = item.name to item.unit },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                    Text("${item.quantity} ${item.unit} · ${item.recordCount} records", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    visibleResourceAggregates.forEach { item ->
+                        val ratio = (item.amount / maxResourceSpend).toFloat().coerceIn(0f, 1f)
+                        Card(
+                            onClick = { selectedResource = item.name to item.unit },
+                            shape = RoundedCornerShape(16.dp),
+                            border = subtleBorder(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "${formatQuantity(item.quantity)} ${item.unit} · ${item.recordCount} records · Last ${item.lastUsed}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(formatCurrency(item.amount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Text(moneyFormat.format(item.amount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (item.amount > 0.0) {
+                                    LinearProgressIndicator(
+                                        progress = { ratio },
+                                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)),
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        strokeCap = StrokeCap.Round
+                                    )
+                                }
                             }
-                            Text("Last recorded ${item.lastUsed}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
         } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconButton(onClick = { weekOffset-- }) { Icon(Icons.Default.ChevronLeft, "Previous week") }
-                OutlinedButton(onClick = { showWeekPicker = true }, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(8.dp)); Text(weekLabel)
-                }
-                IconButton(onClick = { weekOffset++ }) { Icon(Icons.Default.ChevronRight, "Next week") }
-            }
-            Text("Monday – Sunday · $start to $end", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), shape = RoundedCornerShape(16.dp)) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text("WEEKLY PURCHASES", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text(moneyFormat.format(weeklySpend), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            // Weekly Report mode
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                border = subtleBorder(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { weekOffset-- }) { Icon(Icons.Outlined.ChevronLeft, contentDescription = "Previous week") }
+                    TextButton(
+                        onClick = { showWeekPicker = true },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                if (weekOffset == 0) "This week" else "Mon – Sun",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(weekLabel, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                        }
                     }
-                    Icon(Icons.Default.AccountBalanceWallet, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(28.dp))
+                    IconButton(onClick = { weekOffset++ }) { Icon(Icons.Outlined.ChevronRight, contentDescription = "Next week") }
+                }
+                if (weekOffset != 0) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { weekOffset = 0 }) {
+                            Icon(Icons.Outlined.Today, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Back to this week")
+                        }
+                    }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
+
+            // Weekly hero card
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Brush.linearGradient(listOf(primaryColor, primaryColor.copy(alpha = 0.86f))))
+                    .drawBehind {
+                        val lineColor = Color.White.copy(alpha = 0.08f)
+                        val step = 34.dp.toPx()
+                        var x = -size.height
+                        while (x < size.width + size.height) {
+                            drawLine(lineColor, Offset(x, size.height), Offset(x + size.height, 0f), strokeWidth = 1.dp.toPx())
+                            x += step
+                        }
+                    }
+                    .padding(horizontal = 20.dp, vertical = 20.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "WEEKLY PURCHASES",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                        )
+                        Text(
+                            formatCurrency(weeklySpend),
+                            style = MaterialTheme.typography.displaySmall,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Text(
+                            "${weeklyTotals.size} resource type(s) · $start to $end",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                        )
+                    }
+                    Icon(
+                        Icons.Outlined.AccountBalanceWallet,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                FilledTonalButton(
                     onClick = { exportFormat = "pdf"; exportStartMillis = weekStartDate.time; exportEndMillis = calendar.timeInMillis; showExportRangeDialog = true },
-                    modifier = Modifier.weight(1f).testTag("export_pdf_button")
-                ) { Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text("Export PDF") }
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp).testTag("export_pdf_button"),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Export PDF")
+                }
                 OutlinedButton(
                     onClick = { exportFormat = "xlsx"; exportStartMillis = weekStartDate.time; exportEndMillis = calendar.timeInMillis; showExportRangeDialog = true },
-                    modifier = Modifier.weight(1f).testTag("export_xlsx_button")
-                ) { Icon(Icons.Default.TableChart, null); Spacer(Modifier.width(6.dp)); Text("Export Excel") }
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp).testTag("export_xlsx_button"),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Outlined.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Export Excel")
+                }
             }
-            Text("Excel creates a native .xlsx workbook with one row per resource entry.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (weeklyTotals.isEmpty()) EmptyState("No resource records this week", "Add daily journal entries during this week to build the report.")
-            else {
-                Text("Resource totals this week", style = MaterialTheme.typography.titleLarge)
-                weeklyTotals.forEach { (name, total) ->
-                    Card(
-                        onClick = {
-                            val parts = name.split(" · ", limit = 2)
-                            selectedResource = parts.first().trim() to parts.getOrElse(1) { "" }.trim()
-                        },
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        ListItem(
-                            headlineContent = { Text(name) },
-                            supportingContent = { Text("Tap to view every journal mentioning this resource") },
-                            trailingContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(total.toString(), fontWeight = FontWeight.Bold)
-                                    Spacer(Modifier.width(6.dp))
-                                    Icon(Icons.Default.ChevronRight, null)
+            Text(
+                "PDF includes site photos. Excel creates a native .xlsx workbook with one row per resource entry.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (weeklyTotals.isEmpty()) {
+                EmptyState(
+                    title = "No resource records this week",
+                    detail = "Add daily journal entries during this week to build the weekly summary.",
+                    icon = Icons.Outlined.Inventory2
+                )
+            } else {
+                SectionHeader("Resource totals this week", subtitle = "${weeklyTotals.size} types recorded")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    weeklyTotals.forEach { (name, total) ->
+                        val parts = name.split(" · ", limit = 2)
+                        val rName = parts.first().trim()
+                        val rUnit = parts.getOrElse(1) { "" }.trim()
+                        Card(
+                            onClick = { selectedResource = rName to rUnit },
+                            shape = RoundedCornerShape(16.dp),
+                            border = subtleBorder(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                IconBadge(
+                                    icon = Icons.Outlined.Inventory2,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    size = 38.dp,
+                                    iconSize = 19.dp
+                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(rName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        if (rUnit.isNotBlank()) "Unit: $rUnit · Tap for journals" else "Tap for journals",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        formatQuantity(total),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                                Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                        )
+                        }
                     }
                 }
             }
         }
+        Spacer(Modifier.height(8.dp))
+    }
+
+    if (showResourceStartPicker) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = if (appliedResourceStart.isNotBlank()) isoDateToUtcMillis(appliedResourceStart) else System.currentTimeMillis()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showResourceStartPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { millis ->
+                        val picked = utcMillisToIsoDate(millis)
+                        appliedResourceStart = picked
+                        if (appliedResourceEnd.isBlank() || appliedResourceEnd < picked) appliedResourceEnd = picked
+                        activePreset = "Custom"
+                    }
+                    showResourceStartPicker = false
+                }) { Text("Select") }
+            },
+            dismissButton = { TextButton(onClick = { showResourceStartPicker = false }) { Text("Cancel") } }
+        ) { DatePicker(state = state) }
+    }
+
+    if (showResourceEndPicker) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = if (appliedResourceEnd.isNotBlank()) isoDateToUtcMillis(appliedResourceEnd) else System.currentTimeMillis()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showResourceEndPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { millis ->
+                        val picked = utcMillisToIsoDate(millis)
+                        appliedResourceEnd = picked
+                        if (appliedResourceStart.isBlank() || appliedResourceStart > picked) appliedResourceStart = picked
+                        activePreset = "Custom"
+                    }
+                    showResourceEndPicker = false
+                }) { Text("Select") }
+            },
+            dismissButton = { TextButton(onClick = { showResourceEndPicker = false }) { Text("Cancel") } }
+        ) { DatePicker(state = state) }
     }
 
     if (selectedBreakdown != null) {
         val (kind, value) = selectedBreakdown!!
         AlertDialog(
             onDismissRequest = { selectedBreakdown = null },
-            title = { Text(if (kind == "category") "Journals · $value" else "Supplier · $value") },
+            title = { Text(if (kind == "category") "Category · $value" else "Supplier · $value") },
             text = {
                 if (breakdownJournals.isEmpty()) {
                     Text("No matching journal entries found.")
                 } else {
-                    LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(breakdownJournals, key = { it.id }) { entry ->
                             val matchingLines = db.resourcesForEntry(entry.id).filter {
                                 if (kind == "category") it.category.equals(value, true) else it.supplier.equals(value, true)
                             }
-                            Card(onClick = { selectedBreakdown = null; onEditJournal(entry.id) }) {
+                            Card(
+                                onClick = { selectedBreakdown = null; onEditJournal(entry.id) },
+                                shape = RoundedCornerShape(14.dp),
+                                border = subtleBorder(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                            ) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
-                                            Text(entry.description.ifBlank { "Daily site journal" }, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                                            Text(entry.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(entry.description.ifBlank { "Daily site journal" }, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text(entry.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                         }
-                                        Icon(Icons.Default.ChevronRight, null)
+                                        Icon(Icons.Outlined.ChevronRight, contentDescription = null)
                                     }
                                     matchingLines.forEach { line ->
                                         Text(
-                                            "• ${line.name}: ${String.format(Locale.getDefault(), "%,.2f", line.quantity)} ${line.unit}" +
-                                                (if (line.amount != null) " · ${moneyFormat.format(line.amount)}" else ""),
+                                            "• ${line.name}: ${formatQuantity(line.quantity)} ${line.unit}" +
+                                                (if (line.amount != null) " · ${formatCurrency(line.amount)}" else ""),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -413,50 +783,75 @@ fun ReportsScreen(
     if (selectedResource != null) {
         AlertDialog(
             onDismissRequest = { selectedResource = null },
-            title = { Text("Journals · ${selectedResource?.first} (${selectedResource?.second})") },
+            title = { Text("${selectedResource?.first} (${selectedResource?.second})") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("CONSUMPTION TREND · MONTHLY", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (selectedResourceTrend.isEmpty()) Text("No monthly history available.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else {
+                Column(
+                    modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("MONTHLY TREND", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    if (selectedResourceTrend.isEmpty()) {
+                        Text("No monthly history available.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
                         val maxQuantity = selectedResourceTrend.maxOf { it.quantity }.coerceAtLeast(0.0001)
                         selectedResourceTrend.forEach { trend ->
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(trend.period, style = MaterialTheme.typography.bodySmall)
                                     Text(
-                                        "${String.format(Locale.getDefault(), "%.2f", trend.quantity)} ${selectedResource?.second.orEmpty()} · ${moneyFormat.format(trend.amount)}",
+                                        "${formatQuantity(trend.quantity)} ${selectedResource?.second.orEmpty()} · ${formatCurrency(trend.amount)}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
-                                LinearProgressIndicator(progress = { (trend.quantity / maxQuantity).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                            }
-                        }
-                    }
-                    HorizontalDivider()
-                    Text("SUPPLIER BREAKDOWN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (selectedResourceSuppliers.isEmpty()) Text("No supplier history recorded.", style = MaterialTheme.typography.bodySmall)
-                    else selectedResourceSuppliers.forEach { supplierItem ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(supplierItem.supplier, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text("${supplierItem.quantity} ${selectedResource?.second.orEmpty()} · ${supplierItem.recordCount} records", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text(moneyFormat.format(supplierItem.amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    HorizontalDivider()
-                    Text("JOURNAL HISTORY", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (matchingJournals.isEmpty()) Text("No journals found for this resource.")
-                    else LazyColumn(Modifier.heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(matchingJournals, key = { it.id }) { entry ->
-                            Card(onClick = { selectedResource = null; onEditJournal(entry.id) }) {
-                                ListItem(
-                                    headlineContent = { Text(entry.description.ifBlank { "Daily site journal" }, maxLines = 2) },
-                                    supportingContent = { Text("${entry.date} · ${entry.resourceCount} resource record(s)") },
-                                    trailingContent = { Icon(Icons.Default.ChevronRight, null) }
+                                LinearProgressIndicator(
+                                    progress = { (trend.quantity / maxQuantity).toFloat().coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)),
+                                    strokeCap = StrokeCap.Round
                                 )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Text("SUPPLIERS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    if (selectedResourceSuppliers.isEmpty()) {
+                        Text("No supplier history recorded.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        selectedResourceSuppliers.forEach { supplierItem ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(supplierItem.supplier, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        "${formatQuantity(supplierItem.quantity)} ${selectedResource?.second.orEmpty()} · ${supplierItem.recordCount} records",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(formatCurrency(supplierItem.amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Text("JOURNAL HISTORY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    if (matchingJournals.isEmpty()) {
+                        Text("No journals found for this resource.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            matchingJournals.forEach { entry ->
+                                Card(
+                                    onClick = { selectedResource = null; onEditJournal(entry.id) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = subtleBorder(),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                                ) {
+                                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(entry.description.ifBlank { "Daily site journal" }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                            Text("${entry.date} · ${entry.resourceCount} record(s)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Icon(Icons.Outlined.ChevronRight, contentDescription = null)
+                                    }
+                                }
                             }
                         }
                     }
@@ -469,18 +864,22 @@ fun ReportsScreen(
     if (showExportRangeDialog) {
         AlertDialog(
             onDismissRequest = { showExportRangeDialog = false },
-            title = { Text("Choose export date range") },
+            title = { Text("Export ${if (exportFormat == "pdf") "PDF" else "Excel"} date range") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { showExportStartPicker = true }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { showExportStartPicker = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text("From · ${SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(exportStartMillis))}")
                     }
-                    OutlinedButton(onClick = { showExportEndPicker = true }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { showExportEndPicker = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text("To · ${SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(exportEndMillis))}")
                     }
-                    if (exportStartMillis > exportEndMillis) Text("Start date must be on or before end date.", color = MaterialTheme.colorScheme.error)
+                    if (exportStartMillis > exportEndMillis) {
+                        Text("Start date must be on or before end date.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             },
             confirmButton = {
@@ -503,7 +902,7 @@ fun ReportsScreen(
                     } else {
                         createAndShareExport(context, "site-diary-$exportStart-to-$exportEnd.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") { writeReportXlsx(context, it, payload) }
                     }
-                }) { Text("Continue") }
+                }) { Text("Export") }
             },
             dismissButton = { TextButton(onClick = { showExportRangeDialog = false }) { Text("Cancel") } }
         )
@@ -527,9 +926,19 @@ fun ReportsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     pickerState.selectedDateMillis?.let { millis ->
-                        val chosen = Calendar.getInstance().apply { timeInMillis = millis; firstDayOfWeek = Calendar.MONDAY; set(Calendar.DAY_OF_WEEK, Calendar.MONDAY) }
-                        val current = Calendar.getInstance().apply { firstDayOfWeek = Calendar.MONDAY; set(Calendar.DAY_OF_WEEK, Calendar.MONDAY) }
-                        weekOffset = ((chosen.timeInMillis - current.timeInMillis) / (7L * 24 * 60 * 60 * 1000)).toInt()
+                        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = millis }
+                        val chosen = Calendar.getInstance().apply {
+                            clear()
+                            set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH))
+                            firstDayOfWeek = Calendar.MONDAY
+                            set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+                        }
+                        val current = Calendar.getInstance().apply {
+                            firstDayOfWeek = Calendar.MONDAY
+                            set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+                            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                        }
+                        weekOffset = Math.round((chosen.timeInMillis - current.timeInMillis).toDouble() / (7.0 * 24 * 60 * 60 * 1000)).toInt()
                     }
                     showWeekPicker = false
                 }) { Text("Select week") }

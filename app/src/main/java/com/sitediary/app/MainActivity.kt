@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,26 +19,31 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.RadioButtonChecked
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Business
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,14 +75,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.sitediary.app.data.SiteDatabase
 import com.sitediary.app.sync.SyncClient
 import com.sitediary.app.sync.SyncScheduler
+import com.sitediary.app.ui.components.IconBadge
 import com.sitediary.app.ui.screens.HomeScreen
 import com.sitediary.app.ui.screens.IntelligentSearchScreen
 import com.sitediary.app.ui.screens.JournalScreen
@@ -84,14 +93,23 @@ import com.sitediary.app.ui.screens.SettingsScreen
 import com.sitediary.app.ui.theme.SiteDiaryTheme
 import kotlinx.coroutines.launch
 
+private data class NavDestination(
+    val label: String,
+    val route: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val database = SiteDatabase(this)
+        val appPrefs = getSharedPreferences("site_diary_preferences", MODE_PRIVATE)
+        com.sitediary.app.data.DemoDataSeeder.seedIfEmpty(this, database, appPrefs)
         SyncClient(this, database).initialize()
         SyncScheduler.schedule(this)
-        setContent { SiteDiaryApp(database, getSharedPreferences("site_diary_preferences", MODE_PRIVATE)) }
+        setContent { SiteDiaryApp(database, appPrefs) }
     }
 }
 
@@ -118,7 +136,6 @@ private fun SiteDiaryApp(db: SiteDatabase, preferences: SharedPreferences) {
         mutableStateOf(preferences.getString("active_project_id", null) ?: projects.firstOrNull()?.id.orEmpty())
     }
     var projectMenu by remember { mutableStateOf(false) }
-    var moreMenu by remember { mutableStateOf(false) }
     var editingJournalId by remember { mutableStateOf<String?>(null) }
     val activeProject = projects.firstOrNull { it.id == activeProjectId } ?: projects.firstOrNull()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -151,55 +168,87 @@ private fun SiteDiaryApp(db: SiteDatabase, preferences: SharedPreferences) {
                 }
             }
         }
-        val destinations = listOf(
-            "Home" to Icons.Default.Home,
-            "Diary" to Icons.Default.EditNote,
-            "Resources" to Icons.Default.Inventory2,
-            "Reports" to Icons.Default.BarChart,
-            "More" to Icons.Default.MoreHoriz
-        )
+        val destinations = remember {
+            listOf(
+                NavDestination("Home", "Home", Icons.Filled.Home, Icons.Outlined.Home),
+                NavDestination("Diary", "Journal", Icons.Filled.EditNote, Icons.Outlined.EditNote),
+                NavDestination("Resources", "Resources", Icons.Filled.Inventory2, Icons.Outlined.Inventory2),
+                NavDestination("Reports", "Weekly", Icons.Filled.BarChart, Icons.Outlined.BarChart),
+                NavDestination("More", "More", Icons.Filled.MoreHoriz, Icons.Outlined.MoreHoriz)
+            )
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val isExpandedLayout = maxWidth >= 600.dp
             Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
-                    TopAppBar(
-                        navigationIcon = {
-                            Box {
-                                IconButton(onClick = { moreMenu = true }) {
-                                    Icon(Icons.Default.Menu, contentDescription = "More menu")
-                                }
-                                DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("More & Settings") },
-                                        leadingIcon = { Icon(Icons.Default.Settings, null) },
-                                        onClick = { selected = "More"; moreMenu = false }
+                    Column(Modifier.fillMaxWidth()) {
+                        TopAppBar(
+                            navigationIcon = {
+                                Box(Modifier.padding(start = 12.dp, end = 4.dp)) {
+                                    IconBadge(
+                                        icon = Icons.Filled.Construction,
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                        size = 38.dp,
+                                        iconSize = 20.dp,
+                                        contentDescription = null
                                     )
                                 }
-                            }
-                        },
-                        title = {
-                            Column(verticalArrangement = Arrangement.Center) {
-                                Text("Site Diary", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            },
+                            title = {
                                 Box {
                                     TextButton(
                                         onClick = { projectMenu = true },
-                                        contentPadding = PaddingValues(start = 0.dp, end = 8.dp, top = 0.dp, bottom = 0.dp),
-                                        modifier = Modifier.heightIn(min = 32.dp).testTag("project_selector_button")
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.testTag("project_selector_button")
                                     ) {
-                                        Icon(Icons.Default.Business, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(activeProject?.name ?: "Select project", style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                                        Icon(Icons.Default.ExpandMore, contentDescription = "Select project")
+                                        Column(
+                                            verticalArrangement = Arrangement.Center,
+                                            modifier = Modifier.padding(end = 4.dp)
+                                        ) {
+                                            Text(
+                                                "Site Diary",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(
+                                                    Icons.Outlined.Business,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    activeProject?.name ?: "Select project",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Icon(
+                                                    Icons.Outlined.ExpandMore,
+                                                    contentDescription = "Switch project",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                     DropdownMenu(expanded = projectMenu, onDismissRequest = { projectMenu = false }) {
                                         projects.forEach { project ->
                                             DropdownMenuItem(
-                                                text = { Text(project.name, maxLines = 1) },
+                                                text = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                                 leadingIcon = {
                                                     Icon(
-                                                        if (project.id == activeProjectId) Icons.Default.RadioButtonChecked else Icons.Default.RadioButtonUnchecked,
-                                                        null
+                                                        if (project.id == activeProjectId) Icons.Filled.RadioButtonChecked else Icons.Outlined.RadioButtonUnchecked,
+                                                        null,
+                                                        tint = if (project.id == activeProjectId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 },
                                                 onClick = { selectProject(project.id); projectMenu = false }
@@ -208,45 +257,57 @@ private fun SiteDiaryApp(db: SiteDatabase, preferences: SharedPreferences) {
                                         HorizontalDivider()
                                         DropdownMenuItem(
                                             text = { Text("Manage projects") },
-                                            leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
+                                            leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
                                             onClick = { selected = "More"; projectMenu = false }
                                         )
                                     }
                                 }
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = { selected = "Search" }, modifier = Modifier.testTag("topbar_search_button")) {
-                                Icon(Icons.Default.Search, contentDescription = "Search journals and resources")
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            titleContentColor = MaterialTheme.colorScheme.onSurface
+                            },
+                            actions = {
+                                IconButton(
+                                    onClick = { selected = "Search" },
+                                    modifier = Modifier.testTag("topbar_search_button")
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Search,
+                                        contentDescription = "Search journals and resources",
+                                        tint = if (selected == "Search") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                titleContentColor = MaterialTheme.colorScheme.onSurface
+                            )
                         )
-                    )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    }
                 },
                 bottomBar = {
                     if (!isExpandedLayout) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 2.dp,
-                            windowInsets = NavigationBarDefaults.windowInsets
-                        ) {
-                            destinations.forEach { (label, icon) ->
-                                val destination = when (label) {
-                                    "Diary" -> "Journal"
-                                    "Reports" -> "Weekly"
-                                    else -> label
+                        Column(Modifier.fillMaxWidth()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                tonalElevation = 0.dp,
+                                windowInsets = NavigationBarDefaults.windowInsets
+                            ) {
+                                destinations.forEach { dest ->
+                                    val isSelected = selected == dest.route
+                                    NavigationBarItem(
+                                        selected = isSelected,
+                                        onClick = { selected = dest.route; editingJournalId = null },
+                                        icon = {
+                                            Icon(
+                                                if (isSelected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = dest.label
+                                            )
+                                        },
+                                        label = { Text(dest.label, maxLines = 1) },
+                                        alwaysShowLabel = true,
+                                        modifier = Modifier.testTag("nav_${dest.label.lowercase()}")
+                                    )
                                 }
-                                NavigationBarItem(
-                                    selected = selected == destination,
-                                    onClick = { selected = destination; editingJournalId = null },
-                                    icon = { Icon(icon, contentDescription = label) },
-                                    label = { Text(label) },
-                                    alwaysShowLabel = true,
-                                    modifier = Modifier.testTag("nav_${label.lowercase()}")
-                                )
                             }
                         }
                     }
@@ -254,21 +315,22 @@ private fun SiteDiaryApp(db: SiteDatabase, preferences: SharedPreferences) {
             ) { padding ->
                 Row(Modifier.fillMaxSize().padding(padding)) {
                     if (isExpandedLayout) {
-                        NavigationRail {
+                        NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
                             Spacer(Modifier.height(12.dp))
-                            destinations.forEach { (label, icon) ->
-                                val destination = when (label) {
-                                    "Diary" -> "Journal"
-                                    "Reports" -> "Weekly"
-                                    else -> label
-                                }
+                            destinations.forEach { dest ->
+                                val isSelected = selected == dest.route
                                 NavigationRailItem(
-                                    selected = selected == destination,
-                                    onClick = { selected = destination; editingJournalId = null },
-                                    icon = { Icon(icon, contentDescription = label) },
-                                    label = { Text(label) },
+                                    selected = isSelected,
+                                    onClick = { selected = dest.route; editingJournalId = null },
+                                    icon = {
+                                        Icon(
+                                            if (isSelected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = dest.label
+                                        )
+                                    },
+                                    label = { Text(dest.label, maxLines = 1) },
                                     alwaysShowLabel = true,
-                                    modifier = Modifier.testTag("rail_${label.lowercase()}")
+                                    modifier = Modifier.testTag("rail_${dest.label.lowercase()}")
                                 )
                             }
                         }
@@ -278,74 +340,80 @@ private fun SiteDiaryApp(db: SiteDatabase, preferences: SharedPreferences) {
                         contentAlignment = Alignment.TopCenter
                     ) {
                         Box((if (isExpandedLayout) Modifier.widthIn(max = 1200.dp) else Modifier).fillMaxSize()) {
-                            when (selected) {
-                                "Home" -> HomeScreen(
-                                    db = db,
-                                    projectId = activeProjectId,
-                                    projectName = activeProject?.name ?: "Project",
-                                    modifier = Modifier,
-                                    onJournal = { editingJournalId = null; selected = "Journal" },
-                                    onEditJournal = { editingJournalId = it; selected = "Journal" },
-                                    onAi = { selected = "Search" }
-                                )
-                                "Journal" -> JournalScreen(
-                                    db = db,
-                                    projects = projects,
-                                    activeProjectId = activeProjectId,
-                                    editingJournalId = editingJournalId,
-                                    onProjectSelected = { selectProject(it) },
-                                    onSaved = { editingJournalId = null; selected = "Home" },
-                                    onDeleted = { deletedId ->
-                                        editingJournalId = null
-                                        refreshProjects()
-                                        selected = "Home"
-                                        appScope.launch {
-                                            val result = snackbarHostState.showSnackbar(
-                                                "Journal deleted",
-                                                actionLabel = "UNDO",
-                                                withDismissAction = true,
-                                                duration = SnackbarDuration.Long
-                                            )
-                                            if (result == SnackbarResult.ActionPerformed) {
-                                                db.restoreDeletedEntry(deletedId)
-                                                refreshProjects()
+                            Crossfade(
+                                targetState = selected,
+                                animationSpec = tween(durationMillis = 180),
+                                label = "screen_crossfade"
+                            ) { screen ->
+                                when (screen) {
+                                    "Home" -> HomeScreen(
+                                        db = db,
+                                        projectId = activeProjectId,
+                                        projectName = activeProject?.name ?: "Project",
+                                        modifier = Modifier,
+                                        onJournal = { editingJournalId = null; selected = "Journal" },
+                                        onEditJournal = { editingJournalId = it; selected = "Journal" },
+                                        onAi = { selected = "Search" }
+                                    )
+                                    "Journal" -> JournalScreen(
+                                        db = db,
+                                        projects = projects,
+                                        activeProjectId = activeProjectId,
+                                        editingJournalId = editingJournalId,
+                                        onProjectSelected = { selectProject(it) },
+                                        onSaved = { editingJournalId = null; selected = "Home" },
+                                        onDeleted = { deletedId ->
+                                            editingJournalId = null
+                                            refreshProjects()
+                                            selected = "Home"
+                                            appScope.launch {
+                                                val result = snackbarHostState.showSnackbar(
+                                                    "Journal deleted",
+                                                    actionLabel = "UNDO",
+                                                    withDismissAction = true,
+                                                    duration = SnackbarDuration.Long
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    db.restoreDeletedEntry(deletedId)
+                                                    refreshProjects()
+                                                }
                                             }
-                                        }
-                                    },
-                                    modifier = Modifier
-                                )
-                                "Resources" -> ReportsScreen(
-                                    db = db,
-                                    projectId = activeProjectId,
-                                    modifier = Modifier,
-                                    onEditJournal = { editingJournalId = it; selected = "Journal" },
-                                    showResources = true
-                                )
-                                "Weekly" -> ReportsScreen(
-                                    db = db,
-                                    projectId = activeProjectId,
-                                    modifier = Modifier,
-                                    onEditJournal = { editingJournalId = it; selected = "Journal" },
-                                    showResources = false
-                                )
-                                "Search" -> IntelligentSearchScreen(
-                                    db = db,
-                                    projectId = activeProjectId,
-                                    modifier = Modifier,
-                                    onEditJournal = { editingJournalId = it; selected = "Journal" }
-                                )
-                                else -> SettingsScreen(
-                                    db = db,
-                                    preferences = preferences,
-                                    projectId = activeProjectId,
-                                    modifier = Modifier,
-                                    themeMode = themeMode,
-                                    onThemeModeChanged = { mode -> themeMode = mode; preferences.edit().putString("theme_mode", mode).apply() },
-                                    highVisibility = highVisibility,
-                                    onHighVisibilityChanged = { enabled -> highVisibility = enabled; preferences.edit().putBoolean("high_visibility", enabled).apply() },
-                                    onProjectsChanged = { refreshProjects() },
-                                    onEditJournal = { editingJournalId = it; selected = "Journal" }
-                                )
+                                        },
+                                        modifier = Modifier
+                                    )
+                                    "Resources" -> ReportsScreen(
+                                        db = db,
+                                        projectId = activeProjectId,
+                                        modifier = Modifier,
+                                        onEditJournal = { editingJournalId = it; selected = "Journal" },
+                                        showResources = true
+                                    )
+                                    "Weekly" -> ReportsScreen(
+                                        db = db,
+                                        projectId = activeProjectId,
+                                        modifier = Modifier,
+                                        onEditJournal = { editingJournalId = it; selected = "Journal" },
+                                        showResources = false
+                                    )
+                                    "Search" -> IntelligentSearchScreen(
+                                        db = db,
+                                        projectId = activeProjectId,
+                                        modifier = Modifier,
+                                        onEditJournal = { editingJournalId = it; selected = "Journal" }
+                                    )
+                                    else -> SettingsScreen(
+                                        db = db,
+                                        preferences = preferences,
+                                        projectId = activeProjectId,
+                                        modifier = Modifier,
+                                        themeMode = themeMode,
+                                        onThemeModeChanged = { mode -> themeMode = mode; preferences.edit().putString("theme_mode", mode).apply() },
+                                        highVisibility = highVisibility,
+                                        onHighVisibilityChanged = { enabled -> highVisibility = enabled; preferences.edit().putBoolean("high_visibility", enabled).apply() },
+                                        onProjectsChanged = { refreshProjects() },
+                                        onEditJournal = { editingJournalId = it; selected = "Journal" }
+                                    )
+                                }
                             }
                         }
                     }

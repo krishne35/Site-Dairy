@@ -8,33 +8,50 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.BrokenImage
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -50,6 +67,12 @@ data class JournalAttachmentDraft(
     val uri: String
 )
 
+private sealed interface PdfPreviewState {
+    data object Loading : PdfPreviewState
+    data class Ready(val pages: List<android.graphics.Bitmap>) : PdfPreviewState
+    data object Error : PdfPreviewState
+}
+
 @Composable
 fun AttachmentPreviewDialog(
     context: Context,
@@ -61,15 +84,19 @@ fun AttachmentPreviewDialog(
     var imageScale by remember(uri) { mutableFloatStateOf(1f) }
     var imageOffsetX by remember(uri) { mutableFloatStateOf(0f) }
     var imageOffsetY by remember(uri) { mutableFloatStateOf(0f) }
+    var imageFailed by remember(uri) { mutableStateOf(false) }
+
     val bitmap = remember(uri, isPdf) {
         if (isPdf) null else runCatching {
             val input = if (uri.startsWith("/")) File(uri).inputStream()
             else context.contentResolver.openInputStream(Uri.parse(uri))
             input?.use { BitmapFactory.decodeStream(it) }
-        }.getOrNull()
+        }.getOrNull().also { if (it == null && !isPdf) imageFailed = true }
     }
-    val pdfPages by produceState<List<android.graphics.Bitmap>>(initialValue = emptyList(), key1 = uri, key2 = isPdf) {
-        if (isPdf) value = withContext(Dispatchers.IO) {
+
+    val pdfState by produceState<PdfPreviewState>(initialValue = PdfPreviewState.Loading, key1 = uri, key2 = isPdf) {
+        if (!isPdf) return@produceState
+        value = withContext(Dispatchers.IO) {
             runCatching {
                 val file = if (uri.startsWith("/")) File(uri)
                 else File(context.cacheDir, "preview_${System.currentTimeMillis()}.pdf").also { target ->
@@ -80,7 +107,7 @@ fun AttachmentPreviewDialog(
                 val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                 val renderer = PdfRenderer(pfd)
                 try {
-                    (0 until renderer.pageCount).map { index ->
+                    val pages = (0 until renderer.pageCount).map { index ->
                         renderer.openPage(index).use { page ->
                             val width = (page.width * 1.5f).toInt().coerceAtLeast(1)
                             val height = (page.height * 1.5f).toInt().coerceAtLeast(1)
@@ -88,46 +115,83 @@ fun AttachmentPreviewDialog(
                                 .also { page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
                         }
                     }
+                    if (pages.isEmpty()) PdfPreviewState.Error else PdfPreviewState.Ready(pages)
                 } finally {
                     renderer.close()
                     pfd.close()
                 }
-            }.getOrDefault(emptyList())
+            }.getOrDefault(PdfPreviewState.Error)
         }
     }
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = Color.Black) {
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF0E110E)) {
             Box(Modifier.fillMaxSize()) {
-                if (isPdf) {
-                    if (pdfPages.isEmpty()) {
-                        Text("Unable to preview this PDF", color = Color.White, modifier = Modifier.align(Alignment.Center))
-                    } else {
-                        LazyColumn(
-                            Modifier.fillMaxSize().padding(top = 52.dp),
+                when {
+                    isPdf -> when (val state = pdfState) {
+                        PdfPreviewState.Loading -> Column(
+                            Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                            Text("Rendering PDF…", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        PdfPreviewState.Error -> Column(
+                            Modifier.align(Alignment.Center).padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(36.dp))
+                            Text("Unable to preview this PDF", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                            Text("Try opening it in an external PDF viewer.", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+                        }
+                        is PdfPreviewState.Ready -> LazyColumn(
+                            Modifier.fillMaxSize().padding(top = 72.dp, bottom = 16.dp).navigationBarsPadding(),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            items(pdfPages) { page ->
-                                Image(
-                                    page.asImageBitmap(),
-                                    contentDescription = "PDF page",
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                                    contentScale = ContentScale.FillWidth
-                                )
+                            itemsIndexed(state.pages) { index, page ->
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Image(
+                                        page.asImageBitmap(),
+                                        contentDescription = "PDF page ${index + 1}",
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                                        contentScale = ContentScale.FillWidth
+                                    )
+                                    Text(
+                                        "Page ${index + 1} of ${state.pages.size}",
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                } else if (bitmap != null) {
-                    Image(
+                    bitmap != null -> Image(
                         bitmap.asImageBitmap(),
-                        contentDescription = "Full-screen attachment preview with pinch zoom",
+                        contentDescription = "Full-screen attachment preview with pinch and double-tap zoom",
                         modifier = Modifier
                             .fillMaxSize()
                             .pointerInput(uri) {
+                                detectTapGestures(onDoubleTap = {
+                                    if (imageScale > 1.2f) {
+                                        imageScale = 1f; imageOffsetX = 0f; imageOffsetY = 0f
+                                    } else {
+                                        imageScale = 2.5f
+                                    }
+                                })
+                            }
+                            .pointerInput(uri) {
                                 detectTransformGestures { _, pan, zoom, _ ->
                                     imageScale = (imageScale * zoom).coerceIn(1f, 5f)
-                                    imageOffsetX += pan.x
-                                    imageOffsetY += pan.y
+                                    if (imageScale > 1f) {
+                                        imageOffsetX += pan.x
+                                        imageOffsetY += pan.y
+                                    } else {
+                                        imageOffsetX = 0f; imageOffsetY = 0f
+                                    }
                                 }
                             }
                             .graphicsLayer {
@@ -138,13 +202,69 @@ fun AttachmentPreviewDialog(
                             },
                         contentScale = ContentScale.Fit
                     )
-                } else {
-                    Text("Unable to preview this image", color = Color.White, modifier = Modifier.align(Alignment.Center))
+                    imageFailed -> Column(
+                        Modifier.align(Alignment.Center).padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(36.dp))
+                        Text("Unable to preview this image", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                    }
                 }
-                Text(attachment.name, color = Color.White, modifier = Modifier.align(Alignment.TopStart).padding(16.dp))
-                IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close preview", tint = Color.White)
+
+                // Translucent scrim so header actions remain legible over bright PDFs and photos.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)
+                            )
+                        )
+                        .statusBarsPadding()
+                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 16.dp)
+                        .align(Alignment.TopCenter),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = attachment.name,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!isPdf && imageScale > 1.05f) {
+                        IconButton(onClick = { imageScale = 1f; imageOffsetX = 0f; imageOffsetY = 0f }) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Reset zoom", tint = Color.White)
+                        }
+                    }
+                    IconButton(onClick = { openAttachment(context, attachment.uri, attachment.mime) }) {
+                        Icon(Icons.Outlined.OpenInNew, contentDescription = "Open externally", tint = Color.White)
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close preview", tint = Color.White)
+                    }
                 }
+
+                if (!isPdf && bitmap != null && imageScale <= 1.05f) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 20.dp),
+                        shape = RoundedCornerShape(50),
+                        color = Color.Black.copy(alpha = 0.55f)
+                    ) {
+                        Text(
+                            "Pinch or double-tap to zoom",
+                            color = Color.White.copy(alpha = 0.9f),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.size(0.dp))
             }
         }
     }
